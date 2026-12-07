@@ -383,6 +383,58 @@ test_enterprise(krb5_context context)
     free(unparsed);
 }
 
+static void
+test_unparse_ext(krb5_context context)
+{
+    krb5_error_code ret;
+    krb5_principal p;
+    char *buf, *orig;
+    unsigned int size;
+
+    ret = krb5_parse_name(context, "lha@SU.SE", &p);
+    if (ret)
+        err(context, ret, "krb5_parse_name");
+
+    /* Reuse a caller-provided buffer that is already large enough. */
+    size = 128;
+    buf = malloc(size);
+    if (buf == NULL)
+        err(context, ENOMEM, "malloc");
+    orig = buf;
+    ret = krb5_unparse_name_ext(context, p, &buf, &size);
+    if (ret)
+        err(context, ret, "krb5_unparse_name_ext (reuse)");
+    if (buf != orig)
+        err(context, 0, "krb5_unparse_name_ext did not reuse buffer");
+    if (size != strlen("lha@SU.SE") + 1 || strcmp(buf, "lha@SU.SE") != 0)
+        err(context, 0, "krb5_unparse_name_ext (reuse): '%s' (%u)", buf, size);
+
+    /* Resize a caller-provided buffer that is too small. */
+    size = 4;
+    buf = realloc(buf, size);
+    if (buf == NULL)
+        err(context, ENOMEM, "realloc");
+    ret = krb5_unparse_name_ext(context, p, &buf, &size);
+    if (ret)
+        err(context, ret, "krb5_unparse_name_ext (resize)");
+    if (size != strlen("lha@SU.SE") + 1 || strcmp(buf, "lha@SU.SE") != 0)
+        err(context, 0, "krb5_unparse_name_ext (resize): '%s' (%u)",
+            buf, size);
+    free(buf);
+
+    /* Allocate when *name is NULL. */
+    buf = NULL;
+    size = 0;
+    ret = krb5_unparse_name_ext(context, p, &buf, &size);
+    if (ret)
+        err(context, ret, "krb5_unparse_name_ext (alloc)");
+    if (size != strlen("lha@SU.SE") + 1 || strcmp(buf, "lha@SU.SE") != 0)
+        err(context, 0, "krb5_unparse_name_ext (alloc): '%s' (%u)", buf, size);
+    free(buf);
+
+    krb5_free_principal(context, p);
+}
+
 
 int
 main(int argc, char **argv)
@@ -397,6 +449,8 @@ main(int argc, char **argv)
     test_princ(context);
 
     test_enterprise(context);
+
+    test_unparse_ext(context);
 
     krb5_free_context(context);
 
