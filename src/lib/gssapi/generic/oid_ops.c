@@ -422,7 +422,7 @@ generic_gss_oid_compose(OM_uint32 *minor_status,
     size_t nbytes;
     unsigned char *op;
 
-    if (oid == GSS_C_NO_OID) {
+    if (oid == GSS_C_NO_OID || suffix < 0) {
         *minor_status = EINVAL;
         return GSS_S_FAILURE;
     }
@@ -471,6 +471,7 @@ generic_gss_oid_decompose(OM_uint32 *minor_status,
 {
     size_t i, slen;
     unsigned char *op;
+    unsigned int val;
 
     if (oid->length < prefix_len ||
         memcmp(oid->elements, prefix, prefix_len) != 0) {
@@ -480,17 +481,23 @@ generic_gss_oid_decompose(OM_uint32 *minor_status,
     op = (unsigned char *) oid->elements + prefix_len;
 
     *suffix = 0;
+    val = 0;
 
     slen = oid->length - prefix_len;
 
     for (i = 0; i < slen; i++) {
-        *suffix = (*suffix << 7) | (op[i] & 0x7f);
+        if (val > ((unsigned int)INT_MAX - (op[i] & 0x7f)) >> 7) {
+            *minor_status = ERANGE;
+            return GSS_S_FAILURE;
+        }
+        val = (val << 7) | (op[i] & 0x7f);
         if (i + 1 != slen && (op[i] & 0x80) == 0) {
             *minor_status = EINVAL;
             return GSS_S_FAILURE;
         }
     }
 
+    *suffix = (int)val;
     return GSS_S_COMPLETE;
 }
 
