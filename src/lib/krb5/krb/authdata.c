@@ -1236,8 +1236,10 @@ k5_internalize_authdata_context(krb5_context kcontext,
     }
 
     code = krb5_ser_unpack_int32(&ibuf, &bp, &remain);
-    if (code != 0)
+    if (code != 0) {
+        krb5_authdata_context_free(kcontext, context);
         return code;
+    }
 
     if (ibuf != KV5M_AUTHDATA_CONTEXT) {
         krb5_authdata_context_free(kcontext, context);
