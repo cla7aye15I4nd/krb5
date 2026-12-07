@@ -70,6 +70,7 @@ static void		svcudp_destroy(SVCXPRT *);
 
 static void cache_set(SVCXPRT *, uint32_t);
 static int cache_get(SVCXPRT *, struct rpc_msg *, char **, uint32_t *);
+static void cache_destroy(SVCXPRT *);
 
 static struct xp_ops svcudp_op = {
 	svcudp_recv,
@@ -324,6 +325,7 @@ svcudp_destroy(SVCXPRT *xprt)
 		xprt->xp_auth = NULL;
 	}
 	XDR_DESTROY(&(su->su_xdrs));
+	cache_destroy(xprt);
 	mem_free(rpc_buffer(xprt), su->su_iosz);
 	mem_free((caddr_t)su, sizeof(struct svcudp_data));
 	mem_free((caddr_t)xprt, sizeof(SVCXPRT));
@@ -409,6 +411,10 @@ svcudp_enablecache(
 	struct svcudp_data *su = su_data(transp);
 	struct udp_cache *uc;
 
+	if (size == 0 || size > INT_MAX / (SPARSENESS * sizeof(cache_ptr))) {
+		CACHE_PERROR("enablecache: invalid cache size");
+		return(0);
+	}
 	if (su->su_cache != NULL) {
 		CACHE_PERROR("enablecache: cache already enabled");
 		return(0);
@@ -423,17 +429,49 @@ svcudp_enablecache(
 	uc->uc_entries = ALLOC(cache_ptr, size * SPARSENESS);
 	if (uc->uc_entries == NULL) {
 		CACHE_PERROR("enablecache: could not allocate cache data");
+		mem_free((caddr_t)uc, sizeof(struct udp_cache));
 		return(0);
 	}
 	BZERO(uc->uc_entries, cache_ptr, size * SPARSENESS);
 	uc->uc_fifo = ALLOC(cache_ptr, size);
 	if (uc->uc_fifo == NULL) {
 		CACHE_PERROR("enablecache: could not allocate cache fifo");
+		mem_free((caddr_t)uc->uc_entries,
+			 sizeof(cache_ptr) * size * SPARSENESS);
+		mem_free((caddr_t)uc, sizeof(struct udp_cache));
 		return(0);
 	}
 	BZERO(uc->uc_fifo, cache_ptr, size);
 	su->su_cache = (char *) uc;
 	return(1);
+}
+
+static void
+cache_destroy(SVCXPRT *xprt)
+{
+	struct svcudp_data *su = su_data(xprt);
+	struct udp_cache *uc = (struct udp_cache *) su->su_cache;
+	uint32_t i;
+
+	if (uc == NULL)
+		return;
+	if (uc->uc_fifo != NULL) {
+		for (i = 0; i < uc->uc_size; i++) {
+			if (uc->uc_fifo[i] != NULL) {
+				mem_free(uc->uc_fifo[i]->cache_reply,
+					 su->su_iosz);
+				mem_free((caddr_t)uc->uc_fifo[i],
+					 sizeof(struct cache_node));
+			}
+		}
+		mem_free((caddr_t)uc->uc_fifo,
+			 sizeof(cache_ptr) * uc->uc_size);
+	}
+	if (uc->uc_entries != NULL)
+		mem_free((caddr_t)uc->uc_entries,
+			 sizeof(cache_ptr) * uc->uc_size * SPARSENESS);
+	mem_free((caddr_t)uc, sizeof(struct udp_cache));
+	su->su_cache = NULL;
 }
 
 
