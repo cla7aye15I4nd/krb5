@@ -51,7 +51,7 @@ read_krbsafe(krb5_context context, krb5_auth_context ac,
     krb5_data *safe_body = NULL, *der_zerosafe = NULL;
     krb5_checksum zero_cksum, *safe_cksum = NULL;
     krb5_octet zero_octet = 0;
-    krb5_boolean valid;
+    krb5_boolean valid = FALSE;
     struct krb5_safe_with_body swb;
 
     *userdata_out = empty_data();
@@ -95,11 +95,15 @@ read_krbsafe(krb5_context context, krb5_auth_context ac,
     /* Verify the checksum over the re-encoded message. */
     ret = krb5_k_verify_checksum(context, key, KRB5_KEYUSAGE_KRB_SAFE_CKSUM,
                                  der_zerosafe, safe_cksum, &valid);
+    if (ret)
+        goto cleanup;
     if (!valid) {
         /* Checksum over only the KRB-SAFE-BODY as specified in RFC 1510. */
         ret = krb5_k_verify_checksum(context, key,
                                      KRB5_KEYUSAGE_KRB_SAFE_CKSUM,
                                      safe_body, safe_cksum, &valid);
+        if (ret)
+            goto cleanup;
         if (!valid) {
             ret = KRB5KRB_AP_ERR_MODIFIED;
             goto cleanup;
