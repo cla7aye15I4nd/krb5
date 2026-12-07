@@ -180,8 +180,17 @@ k5_unparse_name(krb5_context context, krb5_const_principal principal,
      * an extra byte for the NUL at the end.
      */
     if (size) {
-        if (*name && (*size < totalsize)) {
-            *name = realloc(*name, totalsize);
+        if (*name) {
+            if (*size < totalsize) {
+                char *newname = realloc(*name, totalsize);
+                if (!newname) {
+                    free(*name);
+                    *name = NULL;
+                    ret = ENOMEM;
+                    goto cleanup;
+                }
+                *name = newname;
+            }
         } else {
             *name = malloc(totalsize);
         }
