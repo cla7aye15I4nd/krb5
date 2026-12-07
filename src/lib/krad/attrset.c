@@ -179,7 +179,7 @@ append_attr(krb5_context ctx, const char *secret,
     if (retval)
         return retval;
 
-    if (attrlen > MAX_ATTRSETSIZE - *i - 2)
+    if (*i > MAX_ATTRSETSIZE - 2 || attrlen > MAX_ATTRSETSIZE - *i - 2)
         return EMSGSIZE;
 
     outbuf[(*i)++] = type;
@@ -247,6 +247,10 @@ kr_attrset_decode(krb5_context ctx, const krb5_data *in, const char *secret,
 
     for (i = 0; i + 2 < in->length; ) {
         type = in->data[i++];
+        if ((uint8_t)in->data[i] < 2) {
+            retval = EBADMSG;
+            goto cleanup;
+        }
         tmp = make_data(&in->data[i + 1], (uint8_t)in->data[i] - 2);
         i += tmp.length + 1;
 
