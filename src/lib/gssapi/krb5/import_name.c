@@ -218,7 +218,11 @@ import_name(OM_uint32 *minor_status, gss_buffer_t input_name_buffer,
             flags |= KRB5_PRINCIPAL_PARSE_ENTERPRISE;
 #ifndef NO_PASSWORD
         } else if (g_OID_equal(input_name_type, gss_nt_machine_uid_name)) {
-            uid = *(uid_t *) input_name_buffer->value;
+            if (input_name_buffer->length != sizeof(uid_t)) {
+                code = G_WRONG_SIZE;
+                goto fail_name;
+            }
+            memcpy(&uid, input_name_buffer->value, sizeof(uid_t));
         do_getpwuid:
             if (k5_getpwuid_r(uid, &pwx, pwbuf, sizeof(pwbuf), &pw) == 0)
                 stringrep = pw->pw_name;
