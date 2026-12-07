@@ -161,5 +161,19 @@ main(int argc, char *argv[])
     }
 
     (void)gss_release_oid_set(&minor, &mechs);
+
+    {
+        gss_OID oid = GSS_C_NO_OID;
+        gss_buffer_desc badbuf = { 5, NULL };
+
+        major = gss_inquire_mech_for_saslname(&minor, GSS_C_NO_BUFFER, &oid);
+        if (major != GSS_S_CALL_INACCESSIBLE_READ)
+            abort();
+
+        major = gss_inquire_mech_for_saslname(&minor, &badbuf, &oid);
+        if (major != GSS_S_CALL_INACCESSIBLE_READ)
+            abort();
+    }
+
     return 0;
 }
