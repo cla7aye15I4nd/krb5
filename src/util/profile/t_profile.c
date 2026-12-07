@@ -31,6 +31,7 @@
  */
 
 #include <assert.h>
+#include <errno.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -407,6 +408,51 @@ test_empty(void)
     profile_release(p);
 }
 
+/* Test that profile_release() frees file state even when flushing fails. */
+static void
+test_release_flush_fail(void)
+{
+    profile_t p;
+    const char *names[] = { "sec", "var", NULL };
+
+    system("rm -rf test_flush_fail_dir");
+    system("mkdir test_flush_fail_dir");
+    write_file("test_flush_fail_dir/p.ini", 2, "[sec]", "var = 1");
+
+    check(profile_init_path("test_flush_fail_dir/p.ini", &p));
+    check(profile_add_relation(p, names, "2"));
+
+    /* Remove the backing directory so flush fails on release. */
+    (void)unlink("test_flush_fail_dir/p.ini");
+    (void)rmdir("test_flush_fail_dir");
+    profile_release(p);
+}
+
+/* Test flushing after a backing file fails to reload (leaving root NULL). */
+static void
+test_failed_reload(void)
+{
+    profile_t p, p2 = NULL;
+    struct utimbuf times;
+    char *buf = NULL;
+
+    write_file("test3.ini", 2, "[sec]", "var = 1");
+    check(profile_init_path("test3.ini", &p));
+
+    /* Corrupt the backing file with a newer mtime and trigger a reload. */
+    write_file("test3.ini", 1, "[unclosed");
+    times.actime = time(NULL) + 2;
+    times.modtime = times.actime;
+    utime("test3.ini", &times);
+    assert(profile_init_path("test3.ini", &p2) != 0);
+    assert(p2 == NULL);
+
+    check_fail(profile_flush_to_buffer(p, &buf), ENOENT);
+    assert(buf == NULL);
+    check_fail(profile_flush_to_file(p, "test3_out.ini"), ENOENT);
+    profile_release(p);
+}
+
 int
 main(void)
 {
@@ -421,4 +467,6 @@ main(void)
     test_flush_to_file();
     test_merge_subsections();
     test_empty();
+    test_release_flush_fail();
+    test_failed_reload();
 }

@@ -411,6 +411,9 @@ static errcode_t write_data_to_file(prf_data_t data, const char *outfile,
     profile_filespec_t old_file;
     errcode_t       retval = 0;
 
+    if (data->root == NULL)
+        return ENOENT;
+
     retval = ENOMEM;
 
     new_file = old_file = 0;
@@ -490,6 +493,11 @@ errcode_t profile_flush_file_data_to_buffer (prf_data_t data, char **bufp)
     errcode_t       retval;
 
     k5_mutex_lock(&data->lock);
+    if (data->root == NULL) {
+        k5_mutex_unlock(&data->lock);
+        *bufp = NULL;
+        return ENOENT;
+    }
     retval = profile_write_tree_to_buffer(data->root, bufp);
     k5_mutex_unlock(&data->lock);
     return retval;
@@ -584,7 +592,8 @@ prf_file_t profile_copy_file(prf_file_t oldfile)
     file->data->flags = oldfile->data->flags;
     file->data->last_stat = oldfile->data->last_stat;
     file->data->frac_ts = oldfile->data->frac_ts;
-    file->data->root = profile_copy_node(oldfile->data->root);
+    file->data->root = (oldfile->data->root != NULL) ?
+        profile_copy_node(oldfile->data->root) : NULL;
     k5_mutex_unlock(&oldfile->data->lock);
     if (file->data->root == NULL) {
         profile_free_file(file);
@@ -633,8 +642,6 @@ errcode_t profile_close_file(prf_file_t prf)
     errcode_t       retval;
 
     retval = profile_flush_file(prf);
-    if (retval)
-        return retval;
     profile_free_file(prf);
-    return 0;
+    return retval;
 }
