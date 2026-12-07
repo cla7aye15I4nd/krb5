@@ -1829,6 +1829,7 @@ krb5_dbe_update_mkey_aux(krb5_context context, krb5_db_entry *entry,
     krb5_int16 version, tmp_kvno;
     unsigned char *nextloc;
     krb5_mkey_aux_node *aux_data_entry;
+    size_t total_len, entry_len;
 
     if (!mkey_aux_data_list) {
         /* delete the KRB5_TL_MKEY_AUX from the entry */
@@ -1843,16 +1844,21 @@ krb5_dbe_update_mkey_aux(krb5_context context, krb5_db_entry *entry,
      * as this is hard coded to one and is accounted for in
      * krb5_dbe_lookup_mkey_aux.
      */
-    tl_data.tl_data_length = sizeof(version); /* version */
+    total_len = sizeof(version); /* version */
     for (aux_data_entry = mkey_aux_data_list; aux_data_entry != NULL;
          aux_data_entry = aux_data_entry->next) {
-
-        tl_data.tl_data_length += (sizeof(krb5_ui_2) + /* mkey_kvno */
-                                   sizeof(krb5_ui_2) + /* latest_mkey kvno */
-                                   sizeof(krb5_ui_2) + /* latest_mkey enctype */
-                                   sizeof(krb5_ui_2) + /* latest_mkey length */
-                                   aux_data_entry->latest_mkey.key_data_length[0]);
+        if (aux_data_entry->latest_mkey.key_data_length[0] < 0)
+            return (EINVAL);
+        entry_len = (sizeof(krb5_ui_2) + /* mkey_kvno */
+                     sizeof(krb5_ui_2) + /* latest_mkey kvno */
+                     sizeof(krb5_ui_2) + /* latest_mkey enctype */
+                     sizeof(krb5_ui_2) + /* latest_mkey length */
+                     (size_t)aux_data_entry->latest_mkey.key_data_length[0]);
+        if (entry_len > (size_t)UINT16_MAX - total_len)
+            return (ERANGE);
+        total_len += entry_len;
     }
+    tl_data.tl_data_length = (krb5_ui_2)total_len;
 
     tl_data.tl_data_contents = (krb5_octet *) malloc(tl_data.tl_data_length);
     if (tl_data.tl_data_contents == NULL)
@@ -2023,6 +2029,11 @@ krb5_dbe_update_actkvno(krb5_context context, krb5_db_entry *entry,
     for (cur_actkvno = actkvno_list; cur_actkvno != NULL;
          cur_actkvno = cur_actkvno->next) {
 
+        if ((size_t)new_tl_data.tl_data_length >
+            (size_t)UINT16_MAX - ACTKVNO_TUPLE_SIZE) {
+            free(new_tl_data.tl_data_contents);
+            return ERANGE;
+        }
         new_tl_data.tl_data_length += ACTKVNO_TUPLE_SIZE;
         tmpptr = realloc(new_tl_data.tl_data_contents, new_tl_data.tl_data_length);
         if (tmpptr == NULL) {
