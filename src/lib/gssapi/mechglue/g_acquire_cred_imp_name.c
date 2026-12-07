@@ -326,14 +326,13 @@ gss_add_cred_impersonate_name(OM_uint32 *minor_status,
     OM_uint32		status, temp_minor_status;
     OM_uint32		time_req, time_rec;
     gss_union_name_t	union_name;
-    gss_union_cred_t	new_union_cred, union_cred;
+    gss_union_cred_t	union_cred;
     gss_cred_id_t	mech_impersonator_cred;
     gss_name_t		internal_name = GSS_C_NO_NAME;
     gss_name_t		allocated_name = GSS_C_NO_NAME;
     gss_mechanism	mech;
-    gss_cred_id_t	cred = NULL;
-    gss_OID		new_mechs_array = NULL;
-    gss_cred_id_t *	new_cred_array = NULL;
+    gss_cred_id_t	cred = NULL, tmpcred;
+    void		*newptr, *oidbuf = NULL;
     gss_OID_set		target_mechs = GSS_C_NO_OID_SET;
     gss_OID		selected_mech = GSS_C_NO_OID;
 
@@ -363,27 +362,34 @@ gss_add_cred_impersonate_name(OM_uint32 *minor_status,
     else if (!mech->gss_acquire_cred_impersonate_name)
 	return (GSS_S_UNAVAILABLE);
 
-    if (input_cred_handle == GSS_C_NO_CREDENTIAL) {
-	union_cred = malloc(sizeof (gss_union_cred_desc));
-	if (union_cred == NULL)
-	    return (GSS_S_FAILURE);
-
-	(void) memset(union_cred, 0, sizeof (gss_union_cred_desc));
-
-	/* for default credentials we will use GSS_C_NO_NAME */
-	internal_name = GSS_C_NO_NAME;
-    } else {
-	union_cred = (gss_union_cred_t)input_cred_handle;
-	if (gssint_get_mechanism_cred(union_cred, selected_mech) !=
-	    GSS_C_NO_CREDENTIAL)
-	    return (GSS_S_DUPLICATE_ELEMENT);
-    }
+    union_cred = (gss_union_cred_t)input_cred_handle;
+    if (union_cred != NULL &&
+	gssint_get_mechanism_cred(union_cred, selected_mech) !=
+	GSS_C_NO_CREDENTIAL)
+	return (GSS_S_DUPLICATE_ELEMENT);
 
     mech_impersonator_cred =
 	gssint_get_mechanism_cred((gss_union_cred_t)impersonator_cred_handle,
 				  selected_mech);
     if (mech_impersonator_cred == GSS_C_NO_CREDENTIAL)
 	return (GSS_S_NO_CRED);
+
+    if (union_cred == NULL) {
+	union_cred = malloc(sizeof (gss_union_cred_desc));
+	if (union_cred == NULL)
+	    return (GSS_S_FAILURE);
+
+	(void) memset(union_cred, 0, sizeof (gss_union_cred_desc));
+	union_cred->loopback = union_cred;
+
+	/* for default credentials we will use GSS_C_NO_NAME */
+	internal_name = GSS_C_NO_NAME;
+    } else if (output_cred_handle != NULL) {
+	status = gssint_copy_union_cred(minor_status, input_cred_handle,
+					&union_cred);
+	if (status != GSS_S_COMPLETE)
+	    return (status);
+    }
 
     /* may need to create a mechanism specific name */
     union_name = (gss_union_name_t)desired_name;
@@ -393,8 +399,10 @@ gss_add_cred_impersonate_name(OM_uint32 *minor_status,
     else {
 	if (gssint_import_internal_name(minor_status,
 					selected_mech, union_name,
-					&allocated_name) != GSS_S_COMPLETE)
-	    return (GSS_S_BAD_NAME);
+					&allocated_name) != GSS_S_COMPLETE) {
+	    status = GSS_S_BAD_NAME;
+	    goto errout;
+	}
 	internal_name = allocated_name;
     }
 
@@ -433,16 +441,21 @@ gss_add_cred_impersonate_name(OM_uint32 *minor_status,
     }
 
     /* now add the new credential elements */
-    new_mechs_array = (gss_OID)
-	malloc(sizeof (gss_OID_desc) * (union_cred->count+1));
-
-    new_cred_array = (gss_cred_id_t *)
-	malloc(sizeof (gss_cred_id_t) * (union_cred->count+1));
-
-    if (!new_mechs_array || !new_cred_array) {
+    newptr = realloc(union_cred->mechs_array,
+		     sizeof (gss_OID_desc) * (union_cred->count + 1));
+    if (newptr == NULL) {
 	status = GSS_S_FAILURE;
 	goto errout;
     }
+    union_cred->mechs_array = newptr;
+
+    newptr = realloc(union_cred->cred_array,
+		     sizeof (gss_cred_id_t) * (union_cred->count + 1));
+    if (newptr == NULL) {
+	status = GSS_S_FAILURE;
+	goto errout;
+    }
+    union_cred->cred_array = newptr;
 
     if (acceptor_time_rec)
 	if (cred_usage == GSS_C_ACCEPT || cred_usage == GSS_C_BOTH)
@@ -451,51 +464,27 @@ gss_add_cred_impersonate_name(OM_uint32 *minor_status,
 	if (cred_usage == GSS_C_INITIATE || cred_usage == GSS_C_BOTH)
 	    *initiator_time_rec = time_rec;
 
-    /*
-     * OK, expand the mechanism array and the credential array
-     */
-    if (union_cred->count > 0) {
-	memcpy(new_mechs_array, union_cred->mechs_array,
-	       sizeof (gss_OID_desc) * union_cred->count);
-	memcpy(new_cred_array, union_cred->cred_array,
-	       sizeof (gss_cred_id_t) * union_cred->count);
-    }
-
-    new_cred_array[union_cred->count] = cred;
-    if ((new_mechs_array[union_cred->count].elements =
-	 malloc(selected_mech->length)) == NULL)
+    oidbuf = malloc(selected_mech->length);
+    if (oidbuf == NULL) {
+	status = GSS_S_FAILURE;
 	goto errout;
-
-    g_OID_copy(&new_mechs_array[union_cred->count], selected_mech);
+    }
+    union_cred->mechs_array[union_cred->count].elements = oidbuf;
+    g_OID_copy(&union_cred->mechs_array[union_cred->count], selected_mech);
 
     if (actual_mechs != NULL) {
-	status = gssint_make_public_oid_set(minor_status, new_mechs_array,
+	status = gssint_make_public_oid_set(minor_status,
+					    union_cred->mechs_array,
 					    union_cred->count + 1,
 					    actual_mechs);
-	if (GSS_ERROR(status)) {
-	    free(new_mechs_array[union_cred->count].elements);
+	if (GSS_ERROR(status))
 	    goto errout;
-	}
     }
 
-    if (output_cred_handle == NULL) {
-	free(union_cred->mechs_array);
-	free(union_cred->cred_array);
-	new_union_cred = union_cred;
-    } else {
-	new_union_cred = malloc(sizeof (gss_union_cred_desc));
-	if (new_union_cred == NULL) {
-	    free(new_mechs_array[union_cred->count].elements);
-	    goto errout;
-	}
-	*new_union_cred = *union_cred;
-	*output_cred_handle = (gss_cred_id_t)new_union_cred;
-    }
-
-    new_union_cred->mechs_array = new_mechs_array;
-    new_union_cred->cred_array = new_cred_array;
-    new_union_cred->count++;
-    new_union_cred->loopback = new_union_cred;
+    union_cred->cred_array[union_cred->count] = cred;
+    union_cred->count++;
+    if (output_cred_handle != NULL)
+	*output_cred_handle = (gss_cred_id_t)union_cred;
 
     /* We're done with the internal name. Free it if we allocated it. */
 
@@ -509,11 +498,6 @@ gss_add_cred_impersonate_name(OM_uint32 *minor_status,
     return (GSS_S_COMPLETE);
 
 errout:
-    if (new_mechs_array)
-	free(new_mechs_array);
-    if (new_cred_array)
-	free(new_cred_array);
-
     if (cred != NULL && mech->gss_release_cred)
 	mech->gss_release_cred(&temp_minor_status, &cred);
 
@@ -524,8 +508,12 @@ errout:
     if (target_mechs)
 	(void) gss_release_oid_set(&temp_minor_status, &target_mechs);
 
-    if (input_cred_handle == GSS_C_NO_CREDENTIAL && union_cred)
-	free(union_cred);
+    if (output_cred_handle != NULL && union_cred != NULL) {
+	tmpcred = (gss_cred_id_t)union_cred;
+	(void) gss_release_cred(&temp_minor_status, &tmpcred);
+    }
+
+    free(oidbuf);
 
     return (status);
 }

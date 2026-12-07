@@ -324,9 +324,9 @@ copy_mech_cred(OM_uint32 *minor_status, gss_cred_id_t cred_in,
 }
 
 /* Copy a union credential from cred_in to *cred_out. */
-static OM_uint32
-copy_union_cred(OM_uint32 *minor_status, gss_cred_id_t cred_in,
-		gss_union_cred_t *cred_out)
+OM_uint32
+gssint_copy_union_cred(OM_uint32 *minor_status, gss_cred_id_t cred_in,
+		       gss_union_cred_t *cred_out)
 {
     OM_uint32 status, tmpmin;
     gss_union_cred_t cred = (gss_union_cred_t)cred_in;
@@ -337,11 +337,13 @@ copy_union_cred(OM_uint32 *minor_status, gss_cred_id_t cred_in,
     ncred = calloc(1, sizeof (*ncred));
     if (ncred == NULL)
 	goto oom;
-    ncred->mechs_array = calloc(cred->count, sizeof (*ncred->mechs_array));
-    ncred->cred_array = calloc(cred->count, sizeof (*ncred->cred_array));
-    if (ncred->mechs_array == NULL || ncred->cred_array == NULL)
-	goto oom;
-    ncred->count = cred->count;
+    ncred->loopback = ncred;
+    if (cred->count > 0) {
+	ncred->mechs_array = calloc(cred->count, sizeof (*ncred->mechs_array));
+	ncred->cred_array = calloc(cred->count, sizeof (*ncred->cred_array));
+	if (ncred->mechs_array == NULL || ncred->cred_array == NULL)
+	    goto oom;
+    }
 
     for (i = 0; i < cred->count; i++) {
 	/* Copy this element's mechanism OID. */
@@ -353,11 +355,15 @@ copy_union_cred(OM_uint32 *minor_status, gss_cred_id_t cred_in,
 	/* Copy this element's mechanism cred. */
 	status = copy_mech_cred(minor_status, cred->cred_array[i],
 				&cred->mechs_array[i], &ncred->cred_array[i]);
-	if (status != GSS_S_COMPLETE)
+	if (status != GSS_S_COMPLETE) {
+	    free(ncred->mechs_array[i].elements);
+	    ncred->mechs_array[i].elements = NULL;
+	    ncred->mechs_array[i].length = 0;
 	    goto error;
+	}
+	ncred->count++;
     }
 
-    ncred->loopback = ncred;
     *cred_out = ncred;
     return GSS_S_COMPLETE;
 
@@ -365,8 +371,10 @@ oom:
     status = GSS_S_FAILURE;
     *minor_status = ENOMEM;
 error:
-    tmpcred = (gss_cred_id_t)ncred;
-    (void) gss_release_cred(&tmpmin, &tmpcred);
+    if (ncred != NULL) {
+	tmpcred = (gss_cred_id_t)ncred;
+	(void) gss_release_cred(&tmpmin, &tmpcred);
+    }
     return status;
 }
 
@@ -450,7 +458,8 @@ gss_add_cred_from(OM_uint32 *minor_status, gss_cred_id_t input_cred_handle,
     } else if (output_cred_handle != NULL) {
 	/* Create a new credential handle with the mechanism credentials of the
 	 * input handle plus the acquired mechanism credential. */
-	status = copy_union_cred(minor_status, input_cred_handle, &union_cred);
+	status = gssint_copy_union_cred(minor_status, input_cred_handle,
+					&union_cred);
 	if (status != GSS_S_COMPLETE)
 	    return (status);
     }
@@ -538,8 +547,10 @@ gss_add_cred_from(OM_uint32 *minor_status, gss_cred_id_t input_cred_handle,
 	    *initiator_time_rec = time_rec;
 
     oidbuf = malloc(selected_mech->length);
-    if (oidbuf == NULL)
+    if (oidbuf == NULL) {
+	status = GSS_S_FAILURE;
 	goto errout;
+    }
     union_cred->mechs_array[union_cred->count].elements = oidbuf;
     g_OID_copy(&union_cred->mechs_array[union_cred->count], selected_mech);
 
