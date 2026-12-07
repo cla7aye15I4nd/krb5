@@ -271,8 +271,10 @@ krb5_mcc_destroy(krb5_context context, krb5_ccache id)
 
     /* Remove this node from the table if it is still present. */
     k5_cc_mutex_lock(context, &krb5int_mcc_mutex);
-    if (k5_hashtab_remove(mcc_hashtab, d->name, strlen(d->name)))
+    if (k5_hashtab_get(mcc_hashtab, d->name, strlen(d->name)) == d) {
+        k5_hashtab_remove(mcc_hashtab, d->name, strlen(d->name));
         removed_from_table = TRUE;
+    }
     k5_cc_mutex_unlock(context, &krb5int_mcc_mutex);
 
     /* Empty the cache and remove the reference for the table slot.  There will
