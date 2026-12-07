@@ -37,6 +37,8 @@ gss_OID krb5_gss_convert_static_mech_oid(gss_OID oid)
     const gss_OID_desc      *p;
     OM_uint32               minor_status;
 
+    if (oid == NULL)
+        return NULL;
     for (p = krb5_gss_oid_array; p->length; p++) {
         if ((oid->length == p->length) &&
             (memcmp(oid->elements, p->elements, p->length) == 0)) {
