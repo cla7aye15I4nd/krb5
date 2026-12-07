@@ -945,12 +945,23 @@ mspac_attr2type(const krb5_data *attr, uint32_t *type)
     if (attr->length > STRLENOF("urn:mspac:") &&
         strncasecmp(attr->data, "urn:mspac:", STRLENOF("urn:mspac:")) == 0)
     {
-        char *p = &attr->data[STRLENOF("urn:mspac:")];
-        char *endptr;
+        size_t numlen = attr->length - STRLENOF("urn:mspac:");
+        char *copy, *endptr;
+        krb5_error_code ret;
+        unsigned long val;
 
-        *type = strtoul(p, &endptr, 10);
-        if (*type != 0 && *endptr == '\0')
+        copy = k5memdup0(&attr->data[STRLENOF("urn:mspac:")], numlen, &ret);
+        if (copy == NULL)
+            return ret;
+        errno = 0;
+        val = strtoul(copy, &endptr, 10);
+        if (errno == 0 && val != 0 && val <= UINT32_MAX &&
+            endptr == copy + numlen) {
+            free(copy);
+            *type = val;
             return 0;
+        }
+        free(copy);
     }
 
     return ENOENT;
