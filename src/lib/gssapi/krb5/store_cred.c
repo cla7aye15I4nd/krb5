@@ -179,9 +179,10 @@ krb5_gss_store_cred_into(OM_uint32 *minor_status,
                          gss_OID_set *elements_stored,
                          gss_cred_usage_t *cred_usage_stored)
 {
-    OM_uint32 major_status;
+    OM_uint32 major_status, tmp_minor;
     gss_cred_usage_t actual_usage;
     OM_uint32 lifetime;
+    gss_OID_set mechs = GSS_C_NO_OID_SET;
 
     if (input_cred_handle == GSS_C_NO_CREDENTIAL)
         return GSS_S_NO_CRED;
@@ -197,15 +198,18 @@ krb5_gss_store_cred_into(OM_uint32 *minor_status,
     }
 
     major_status = krb5_gss_inquire_cred(minor_status, input_cred_handle,
-                                         NULL, &lifetime,
-                                         &actual_usage, elements_stored);
+                                         NULL, &lifetime, &actual_usage,
+                                         elements_stored != NULL ? &mechs : NULL);
     if (GSS_ERROR(major_status))
         return major_status;
 
-    if (lifetime == 0)
+    if (lifetime == 0) {
+        (void)generic_gss_release_oid_set(&tmp_minor, &mechs);
         return GSS_S_CREDENTIALS_EXPIRED;
+    }
 
     if (actual_usage != GSS_C_INITIATE && actual_usage != GSS_C_BOTH) {
+        (void)generic_gss_release_oid_set(&tmp_minor, &mechs);
         *minor_status = G_STORE_ACCEPTOR_CRED_NOSUPP;
         return GSS_S_FAILURE;
     }
@@ -213,9 +217,13 @@ krb5_gss_store_cred_into(OM_uint32 *minor_status,
     major_status = copy_initiator_creds(minor_status, input_cred_handle,
                                         desired_mech, overwrite_cred,
                                         default_cred, cred_store);
-    if (GSS_ERROR(major_status))
+    if (GSS_ERROR(major_status)) {
+        (void)generic_gss_release_oid_set(&tmp_minor, &mechs);
         return major_status;
+    }
 
+    if (elements_stored != NULL)
+        *elements_stored = mechs;
     if (cred_usage_stored != NULL)
         *cred_usage_stored = GSS_C_INITIATE;
 
