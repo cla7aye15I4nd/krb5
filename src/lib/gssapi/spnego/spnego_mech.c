@@ -704,6 +704,11 @@ init_ctx_cont(OM_uint32 *minor_status, spnego_gss_ctx_id_t sc,
 	*acc_negState = UNSPECIFIED;
 	*tokflag = ERROR_TOKEN_SEND;
 
+	if (buf == GSS_C_NO_BUFFER || (buf->length > 0 && buf->value == NULL)) {
+		*tokflag = NO_TOKEN_SEND;
+		return GSS_S_DEFECTIVE_TOKEN;
+	}
+
 	k5_input_init(&in, buf->value, buf->length);
 	ret = get_negTokenResp(minor_status, &in, acc_negState, &supportedMech,
 			       responseToken, mechListMIC);
@@ -2195,6 +2200,23 @@ spnego_gss_import_sec_context(
 	gss_ctx_id_t mctx;
 	spnego_gss_ctx_id_t sc;
 	int initiate, opened;
+	struct k5input in;
+	uint32_t oidlen;
+	const void *oidbytes;
+	gss_OID_desc oid;
+
+	if (interprocess_token == GSS_C_NO_BUFFER)
+		return GSS_S_DEFECTIVE_TOKEN;
+	k5_input_init(&in, interprocess_token->value,
+		      interprocess_token->length);
+	oidlen = k5_input_get_uint32_be(&in);
+	oidbytes = k5_input_get_bytes(&in, oidlen);
+	if (oidbytes == NULL)
+		return GSS_S_DEFECTIVE_TOKEN;
+	oid.length = oidlen;
+	oid.elements = (void *)oidbytes;
+	if (g_OID_equal(&oid, gss_mech_spnego))
+		return GSS_S_DEFECTIVE_TOKEN;
 
 	ret = gss_import_sec_context(minor_status, interprocess_token, &mctx);
 	if (ret != GSS_S_COMPLETE)
@@ -2977,17 +2999,38 @@ spnego_gss_import_cred(OM_uint32 *minor_status,
 		       gss_buffer_t token,
 		       gss_cred_id_t *cred_handle)
 {
-	OM_uint32 ret;
+	OM_uint32 ret, tmpmin;
 	spnego_gss_cred_id_t spcred;
 	gss_cred_id_t mcred;
+	struct k5input in;
+	uint32_t oidlen, toklen;
+	const void *oidbytes;
+	gss_OID_desc oid;
+
+	if (token == GSS_C_NO_BUFFER)
+		return GSS_S_DEFECTIVE_TOKEN;
+	k5_input_init(&in, token->value, token->length);
+	while (in.len > 0) {
+		oidlen = k5_input_get_uint32_be(&in);
+		oidbytes = k5_input_get_bytes(&in, oidlen);
+		toklen = k5_input_get_uint32_be(&in);
+		if (oidbytes == NULL || k5_input_get_bytes(&in, toklen) == NULL)
+			return GSS_S_DEFECTIVE_TOKEN;
+		oid.length = oidlen;
+		oid.elements = (void *)oidbytes;
+		if (g_OID_equal(&oid, gss_mech_spnego))
+			return GSS_S_DEFECTIVE_TOKEN;
+	}
 
 	ret = gss_import_cred(minor_status, token, &mcred);
 	if (GSS_ERROR(ret))
 		return (ret);
 
 	ret = create_spnego_cred(minor_status, mcred, &spcred);
-	if (GSS_ERROR(ret))
-	    return (ret);
+	if (GSS_ERROR(ret)) {
+		(void) gss_release_cred(&tmpmin, &mcred);
+		return (ret);
+	}
 
 	*cred_handle = (gss_cred_id_t)spcred;
 	return (ret);
