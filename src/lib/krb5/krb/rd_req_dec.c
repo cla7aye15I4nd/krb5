@@ -637,6 +637,10 @@ rd_req_decoded_opt(krb5_context context, krb5_auth_context *auth_context,
             goto cleanup;
         }
 
+        if ((*auth_context)->ad_context != NULL) {
+            krb5_authdata_context_free(context, (*auth_context)->ad_context);
+            (*auth_context)->ad_context = NULL;
+        }
         if ((retval = krb5_authdata_context_init(context,
                                                  &(*auth_context)->ad_context)))
             goto cleanup;
@@ -727,6 +731,14 @@ rd_req_decoded_opt(krb5_context context, krb5_auth_context *auth_context,
     assert((*auth_context)->negotiated_etype != ENCTYPE_NULL);
 
     (*auth_context)->remote_seq_number = (*auth_context)->authentp->seq_number;
+    if ((*auth_context)->recv_subkey != NULL) {
+        krb5_k_free_key(context, (*auth_context)->recv_subkey);
+        (*auth_context)->recv_subkey = NULL;
+    }
+    if ((*auth_context)->send_subkey != NULL) {
+        krb5_k_free_key(context, (*auth_context)->send_subkey);
+        (*auth_context)->send_subkey = NULL;
+    }
     if ((*auth_context)->authentp->subkey) {
         TRACE_RD_REQ_SUBKEY(context, (*auth_context)->authentp->subkey);
         if ((retval = krb5_k_create_key(context,
@@ -740,9 +752,6 @@ rd_req_decoded_opt(krb5_context context, krb5_auth_context *auth_context,
             (*auth_context)->recv_subkey = NULL;
             goto cleanup;
         }
-    } else {
-        (*auth_context)->recv_subkey = 0;
-        (*auth_context)->send_subkey = 0;
     }
 
     if ((retval = krb5_k_create_key(context, req->ticket->enc_part2->session,
@@ -843,8 +852,10 @@ decrypt_authenticator(krb5_context context, const krb5_ap_req *request,
         free(scratch.data);}
 
     /*  now decode the decrypted stuff */
-    if (!(retval = decode_krb5_authenticator(&scratch, &local_auth)))
+    if (!(retval = decode_krb5_authenticator(&scratch, &local_auth))) {
+        krb5_free_authenticator(context, *authpp);
         *authpp = local_auth;
+    }
 
     clean_scratch();
     return retval;
