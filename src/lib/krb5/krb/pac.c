@@ -42,10 +42,13 @@ k5_pac_add_buffer(krb5_context context, krb5_pac pac, uint32_t type,
                   krb5_data *data_out)
 {
     struct k5_pac_buffer *nbufs;
-    size_t header_len, i, pad = 0;
+    size_t header_len, i, lead_pad = 0, pad = 0;
     char *ndata, *bufdata;
 
-    assert((data->data == NULL) == zerofill);
+    if (zerofill && data->data != NULL)
+        return EINVAL;
+    if (!zerofill && data->length > 0 && data->data == NULL)
+        return EINVAL;
 
     /* Check for an existing buffer of this type. */
     if (k5_pac_locate_buffer(context, pac, type, NULL) == 0)
@@ -60,11 +63,13 @@ k5_pac_add_buffer(krb5_context context, krb5_pac pac, uint32_t type,
 
     header_len = PACTYPE_LENGTH + pac->nbuffers * PAC_INFO_BUFFER_LENGTH;
 
+    if (pac->data.length % PAC_ALIGNMENT)
+        lead_pad = PAC_ALIGNMENT - (pac->data.length % PAC_ALIGNMENT);
     if (data->length % PAC_ALIGNMENT)
         pad = PAC_ALIGNMENT - (data->length % PAC_ALIGNMENT);
     ndata = realloc(pac->data.data,
                     pac->data.length + PAC_INFO_BUFFER_LENGTH +
-                    data->length + pad);
+                    lead_pad + data->length + pad);
     if (ndata == NULL)
         return ENOMEM;
     pac->data.data = ndata;
@@ -78,23 +83,29 @@ k5_pac_add_buffer(krb5_context context, krb5_pac pac, uint32_t type,
             pac->data.data + header_len,
             pac->data.length - header_len);
     memset(pac->data.data + header_len, 0, PAC_INFO_BUFFER_LENGTH);
+    if (lead_pad > 0)
+        memset(pac->data.data + pac->data.length + PAC_INFO_BUFFER_LENGTH,
+               0, lead_pad);
 
     /* Initialize the new buffer. */
     pac->buffers[i].type = type;
     pac->buffers[i].size = data->length;
-    pac->buffers[i].offset = pac->data.length + PAC_INFO_BUFFER_LENGTH;
+    pac->buffers[i].offset = pac->data.length + PAC_INFO_BUFFER_LENGTH +
+                             lead_pad;
     assert((pac->buffers[i].offset % PAC_ALIGNMENT) == 0);
 
     /* Copy in new PAC data and zero padding bytes. */
     bufdata = pac->data.data + pac->buffers[i].offset;
-    if (zerofill)
-        memset(bufdata, 0, data->length);
-    else
-        memcpy(bufdata, data->data, data->length);
+    if (data->length > 0) {
+        if (zerofill)
+            memset(bufdata, 0, data->length);
+        else
+            memcpy(bufdata, data->data, data->length);
+    }
     memset(bufdata + data->length, 0, pad);
 
     pac->nbuffers++;
-    pac->data.length += PAC_INFO_BUFFER_LENGTH + data->length + pad;
+    pac->data.length += PAC_INFO_BUFFER_LENGTH + lead_pad + data->length + pad;
 
     if (data_out != NULL)
         *data_out = make_data(bufdata, data->length);

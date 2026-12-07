@@ -1228,6 +1228,43 @@ main(int argc, char **argv)
 
     test_pac_verify_marks_verified(context, p);
 
+    /*
+     * Test krb5_pac_add_buffer() on a parsed PAC whose total length is not
+     * 8-byte aligned, and with an empty { length=0, data=NULL } buffer.
+     */
+    {
+        unsigned char unaligned_pac[25] = {
+            1, 0, 0, 0,             /* cBuffers = 1 */
+            0, 0, 0, 0,             /* Version = 0 */
+            1, 0, 0, 0,             /* Type = 1 */
+            1, 0, 0, 0,             /* cbBufferSize = 1 */
+            24, 0, 0, 0, 0, 0, 0, 0,/* Offset = 24 */
+            0x42                    /* 1 byte payload (total len 25) */
+        };
+        krb5_data val = string2data("hello"), empty = empty_data(), out;
+
+        ret = krb5_pac_parse(context, unaligned_pac, sizeof(unaligned_pac),
+                             &pac);
+        if (ret)
+            err(context, ret, "krb5_pac_parse unaligned failed");
+
+        ret = krb5_pac_add_buffer(context, pac, 2, &val);
+        if (ret)
+            err(context, ret, "krb5_pac_add_buffer on unaligned PAC failed");
+
+        ret = krb5_pac_add_buffer(context, pac, 3, &empty);
+        if (ret)
+            err(context, ret, "krb5_pac_add_buffer empty buffer failed");
+
+        ret = krb5_pac_get_buffer(context, pac, 2, &out);
+        if (ret || out.length != val.length ||
+            memcmp(out.data, val.data, val.length) != 0)
+            err(context, ret, "krb5_pac_get_buffer mismatch");
+        krb5_free_data_contents(context, &out);
+
+        krb5_pac_free(context, pac);
+    }
+
     krb5_free_principal(context, p);
     krb5_free_context(context);
 
