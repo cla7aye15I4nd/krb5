@@ -521,7 +521,7 @@ static void
 test_memory_concurrent(krb5_context context)
 {
     krb5_error_code kret;
-    krb5_ccache id1, id2;
+    krb5_ccache id1, id2, id3, id_new;
     krb5_cc_cursor cursor;
     krb5_creds creds;
 
@@ -534,6 +534,28 @@ test_memory_concurrent(krb5_context context)
     CHECK(kret, "destroy 1");
     kret = krb5_cc_destroy(context, id2);
     CHECK(kret, "destroy 2");
+
+    /*
+     * Destroy a second handle to an already-unlinked cache after a new cache
+     * with the same name is created, while a third handle to the original
+     * cache remains open.
+     */
+    kret = krb5_cc_resolve(context, "MEMORY:recreate", &id1);
+    CHECK(kret, "resolve recreate 1");
+    kret = krb5_cc_resolve(context, "MEMORY:recreate", &id2);
+    CHECK(kret, "resolve recreate 2");
+    kret = krb5_cc_resolve(context, "MEMORY:recreate", &id3);
+    CHECK(kret, "resolve recreate 3");
+    kret = krb5_cc_destroy(context, id1);
+    CHECK(kret, "destroy recreate 1");
+    kret = krb5_cc_resolve(context, "MEMORY:recreate", &id_new);
+    CHECK(kret, "resolve recreate new");
+    kret = krb5_cc_destroy(context, id2);
+    CHECK(kret, "destroy recreate 2");
+    kret = krb5_cc_close(context, id3);
+    CHECK(kret, "close recreate 3");
+    kret = krb5_cc_destroy(context, id_new);
+    CHECK(kret, "destroy recreate new");
 
     kret = init_test_cred(context);
     CHECK(kret, "init_creds");
