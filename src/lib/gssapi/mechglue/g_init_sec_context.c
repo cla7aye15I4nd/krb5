@@ -123,10 +123,26 @@ gss_init_sec_context(OM_uint32 *minor_status,
     if (status != GSS_S_COMPLETE)
 	return (status);
 
-    status = gssint_select_mech_type(minor_status, req_mech_type,
-				     &selected_mech);
-    if (status != GSS_S_COMPLETE)
-	return (status);
+    if (*context_handle != GSS_C_NO_CONTEXT) {
+	union_ctx_id = (gss_union_ctx_id_t)*context_handle;
+	if (union_ctx_id->internal_ctx_id == GSS_C_NO_CONTEXT)
+	    return (GSS_S_NO_CONTEXT);
+	if (req_mech_type == GSS_C_NO_OID) {
+	    selected_mech = union_ctx_id->mech_type;
+	} else {
+	    status = gssint_select_mech_type(minor_status, req_mech_type,
+					     &selected_mech);
+	    if (status != GSS_S_COMPLETE)
+		return (status);
+	    if (!g_OID_equal(selected_mech, union_ctx_id->mech_type))
+		return (GSS_S_BAD_MECH);
+	}
+    } else {
+	status = gssint_select_mech_type(minor_status, req_mech_type,
+					 &selected_mech);
+	if (status != GSS_S_COMPLETE)
+	    return (status);
+    }
 
     union_name = (gss_union_name_t)target_name;
 
