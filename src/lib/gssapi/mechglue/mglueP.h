@@ -778,6 +778,12 @@ gss_cred_id_t gssint_get_mechanism_cred
 	   gss_OID		/* mech_type */
 	   );
 
+OM_uint32 gssint_copy_union_cred
+	  (OM_uint32 *,		/* minor_status */
+	   gss_cred_id_t,	/* cred_in */
+	   gss_union_cred_t *	/* cred_out */
+	   );
+
 OM_uint32 gssint_create_copy_buffer(
 	const gss_buffer_t,	/* src buffer */
 	gss_buffer_t *,		/* destination buffer */
