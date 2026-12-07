@@ -178,7 +178,11 @@ krb5_mk_req_extended(krb5_context context, krb5_auth_context *auth_context,
     }
 
     /* Generate authenticator */
-    if (((*auth_context)->authentp = (krb5_authenticator *)malloc(sizeof(
+    if ((*auth_context)->authentp != NULL) {
+        krb5_free_authenticator(context, (*auth_context)->authentp);
+        (*auth_context)->authentp = NULL;
+    }
+    if (((*auth_context)->authentp = (krb5_authenticator *)calloc(1, sizeof(
                                                                       krb5_authenticator))) == NULL) {
         retval = ENOMEM;
         goto cleanup_cksum;
