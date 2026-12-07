@@ -178,11 +178,12 @@ krb5int_utf8_normcmp(
 
     /* convert and normalize 1st string */
     for (i = 0, ulen = 0; i < l1; i += len, ulen++) {
-	if (krb5int_utf8_to_ucs4(s1 + i, &ucs[ulen]) == -1) {
+	len = KRB5_UTF8_CHARLEN(s1 + i);
+	if (len < 1 || len > l1 - i ||
+	    krb5int_utf8_to_ucs4(s1 + i, &ucs[ulen]) == -1) {
 	    free(ucs);
 	    return -1;		/* what to do??? */
 	}
-	len = KRB5_UTF8_CHARLEN(s1 + i);
     }
 
     if (norm1) {
@@ -200,12 +201,13 @@ krb5int_utf8_normcmp(
 
     /* convert and normalize 2nd string */
     for (i = 0, ulen = 0; i < l2; i += len, ulen++) {
-	if (krb5int_utf8_to_ucs4(s2 + i, &ucs[ulen]) == -1) {
+	len = KRB5_UTF8_CHARLEN(s2 + i);
+	if (len < 1 || len > l2 - i ||
+	    krb5int_utf8_to_ucs4(s2 + i, &ucs[ulen]) == -1) {
 	    free(ucsout1);
 	    free(ucs);
 	    return 1;		/* what to do??? */
 	}
-	len = KRB5_UTF8_CHARLEN(s2 + i);
     }
 
     if (norm2) {
