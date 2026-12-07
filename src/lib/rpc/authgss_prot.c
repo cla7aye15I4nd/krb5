@@ -190,7 +190,7 @@ xdr_rpc_gss_unwrap_data(XDR *xdrs, xdrproc_t xdr_func, caddr_t xdr_ptr,
 			gss_ctx_id_t ctx, gss_qop_t qop,
 			rpc_gss_svc_t svc, uint32_t seq)
 {
-	XDR		tmpxdrs;
+	XDR		tmpxdrs, fxdrs;
 	gss_buffer_desc	databuf, wrapbuf;
 	OM_uint32	maj_stat, min_stat;
 	uint32_t	seq_num;
@@ -203,21 +203,22 @@ xdr_rpc_gss_unwrap_data(XDR *xdrs, xdrproc_t xdr_func, caddr_t xdr_ptr,
 
 	memset(&databuf, 0, sizeof(databuf));
 	memset(&wrapbuf, 0, sizeof(wrapbuf));
+	fxdrs.x_op = XDR_FREE;
 
 	if (svc == RPCSEC_GSS_SVC_INTEGRITY) {
 		u_int mem_budget = GSSRPC_MAX_MESSAGE_SIZE;
 
 		/* Decode databody_integ. */
 		if (!xdr_rpc_gss_buf(xdrs, &databuf, mem_budget)) {
-			xdr_free((xdrproc_t)xdr_rpc_gss_buf, &databuf);
+			(void)xdr_rpc_gss_buf(&fxdrs, &databuf, 0);
 			log_debug("xdr decode databody_integ failed");
 			return (FALSE);
 		}
 		mem_budget -= databuf.length;
 		/* Decode checksum. */
 		if (!xdr_rpc_gss_buf(xdrs, &wrapbuf, mem_budget)) {
-			xdr_free((xdrproc_t)xdr_rpc_gss_buf, &wrapbuf);
-			xdr_free((xdrproc_t)xdr_rpc_gss_buf, &databuf);
+			(void)xdr_rpc_gss_buf(&fxdrs, &wrapbuf, 0);
+			(void)xdr_rpc_gss_buf(&fxdrs, &databuf, 0);
 			log_debug("xdr decode checksum failed");
 			return (FALSE);
 		}
@@ -227,7 +228,7 @@ xdr_rpc_gss_unwrap_data(XDR *xdrs, xdrproc_t xdr_func, caddr_t xdr_ptr,
 		free(wrapbuf.value);
 
 		if (maj_stat != GSS_S_COMPLETE || qop_state != qop) {
-			xdr_free((xdrproc_t)xdr_rpc_gss_buf, &databuf);
+			(void)xdr_rpc_gss_buf(&fxdrs, &databuf, 0);
 			log_status("gss_verify_mic", maj_stat, min_stat);
 			return (FALSE);
 		}
@@ -235,7 +236,7 @@ xdr_rpc_gss_unwrap_data(XDR *xdrs, xdrproc_t xdr_func, caddr_t xdr_ptr,
 	else if (svc == RPCSEC_GSS_SVC_PRIVACY) {
 		/* Decode databody_priv. */
 		if (!xdr_rpc_gss_buf(xdrs, &wrapbuf, GSSRPC_MAX_MESSAGE_SIZE)) {
-			xdr_free((xdrproc_t)xdr_rpc_gss_buf, &wrapbuf);
+			(void)xdr_rpc_gss_buf(&fxdrs, &wrapbuf, 0);
 			log_debug("xdr decode databody_priv failed");
 			return (FALSE);
 		}
@@ -259,7 +260,7 @@ xdr_rpc_gss_unwrap_data(XDR *xdrs, xdrproc_t xdr_func, caddr_t xdr_ptr,
 		    (*xdr_func)(&tmpxdrs, xdr_ptr));
 	XDR_DESTROY(&tmpxdrs);
 	if (svc == RPCSEC_GSS_SVC_INTEGRITY)
-		xdr_free((xdrproc_t)xdr_rpc_gss_buf, &databuf);
+		(void)xdr_rpc_gss_buf(&fxdrs, &databuf, 0);
 	else if (svc == RPCSEC_GSS_SVC_PRIVACY)
 		gss_release_buffer(&min_stat, &databuf);
 
