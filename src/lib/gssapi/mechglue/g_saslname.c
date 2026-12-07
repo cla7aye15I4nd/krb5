@@ -185,6 +185,10 @@ OM_uint32 KRB5_CALLCONV gss_inquire_mech_for_saslname(
     if (minor_status == NULL)
         return GSS_S_CALL_INACCESSIBLE_WRITE;
 
+    if (sasl_mech_name == GSS_C_NO_BUFFER ||
+        (sasl_mech_name->length > 0 && sasl_mech_name->value == NULL))
+        return GSS_S_CALL_INACCESSIBLE_READ;
+
     status = gss_indicate_mechs(minor_status, &mechSet);
     if (status != GSS_S_COMPLETE)
         return status;
@@ -201,7 +205,7 @@ OM_uint32 KRB5_CALLCONV gss_inquire_mech_for_saslname(
             if (status == GSS_S_COMPLETE)
                 break;
         }
-        if (status == GSS_S_BAD_MECH &&
+        if (mech != NULL && status == GSS_S_BAD_MECH &&
             sasl_mech_name->length == OID_SASL_NAME_LENGTH &&
             oidToSaslName(&tmpMinor, &mechSet->elements[i],
                           mappedName) == GSS_S_COMPLETE &&
