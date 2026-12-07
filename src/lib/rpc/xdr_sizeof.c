@@ -75,16 +75,17 @@ x_setpostn(XDR *xdrs, u_int pos)
 static rpc_inline_t *
 x_inline(XDR *xdrs, int len)
 {
-	if (len == 0) {
+	if (len <= 0) {
 		return (NULL);
 	}
 	if (xdrs->x_op != XDR_ENCODE) {
 		return (NULL);
 	}
-	if (len < (int) ((caddr_t) xdrs->x_private - xdrs->x_base)) {
-		/* x_private was already allocated */
+	if (xdrs->x_base != NULL &&
+	    len <= (int) ((caddr_t) xdrs->x_private - xdrs->x_base)) {
+		/* x_base was already allocated */
 		xdrs->x_handy += len;
-		return ((rpc_inline_t *) xdrs->x_private);
+		return ((rpc_inline_t *) (void *) xdrs->x_base);
 	} else {
 		/* Free the earlier space and allocate new area */
 		if (xdrs->x_base)
