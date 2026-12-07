@@ -284,7 +284,7 @@ test_bogus_1964_token(gss_ctx_id_t ctx)
     OM_uint32 minor, major;
     unsigned char tokbuf[128];
     gss_buffer_desc in, out;
-    gss_iov_buffer_desc iov;
+    gss_iov_buffer_desc iov[2];
 
     store_16_be(KG_TOK_SIGN_MSG, tokbuf);
     store_16_le(SGN_ALG_HMAC_MD5, tokbuf + 2);
@@ -298,9 +298,22 @@ test_bogus_1964_token(gss_ctx_id_t ctx)
         abort();
     (void)gss_release_buffer(&minor, &out);
 
-    iov.type = GSS_IOV_BUFFER_TYPE_HEADER;
-    iov.buffer = in;
-    major = gss_unwrap_iov(&minor, ctx, NULL, NULL, &iov, 1);
+    iov[0].type = GSS_IOV_BUFFER_TYPE_HEADER;
+    iov[0].buffer = in;
+    major = gss_unwrap_iov(&minor, ctx, NULL, NULL, iov, 1);
+    if (major != GSS_S_DEFECTIVE_TOKEN)
+        abort();
+
+    /* Also test STREAM unwrap with an RFC 1964 wrap token on a CFX context. */
+    free(in.value);
+    store_16_be(KG_TOK_WRAP_MSG, tokbuf);
+    make_token(tokbuf, 24, &in);
+    iov[0].type = GSS_IOV_BUFFER_TYPE_STREAM;
+    iov[0].buffer = in;
+    iov[1].type = GSS_IOV_BUFFER_TYPE_DATA;
+    iov[1].buffer.value = NULL;
+    iov[1].buffer.length = 0;
+    major = gss_unwrap_iov(&minor, ctx, NULL, NULL, iov, 2);
     if (major != GSS_S_DEFECTIVE_TOKEN)
         abort();
 

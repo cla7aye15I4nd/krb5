@@ -460,10 +460,19 @@ kg_unseal_stream_iov(OM_uint32 *minor_status,
         unsigned int k5_headerlen = 0;
         unsigned int k5_trailerlen = 0;
 
-        if (ctx->have_acceptor_subkey)
+        if (ctx->have_acceptor_subkey) {
+            if (ctx->acceptor_subkey == NULL) {
+                major_status = GSS_S_DEFECTIVE_TOKEN;
+                goto cleanup;
+            }
             enctype = ctx->acceptor_subkey->keyblock.enctype;
-        else
+        } else {
+            if (ctx->subkey == NULL) {
+                major_status = GSS_S_DEFECTIVE_TOKEN;
+                goto cleanup;
+            }
             enctype = ctx->subkey->keyblock.enctype;
+        }
         conf_req_flag = ((ptr[0] & FLAG_WRAP_CONFIDENTIAL) != 0);
         ec = conf_req_flag ? load_16_be(ptr + 2) : 0;
         rrc = load_16_be(ptr + 4);
@@ -492,13 +501,16 @@ kg_unseal_stream_iov(OM_uint32 *minor_status,
             goto cleanup;
 
         ttrailer->buffer.length = ec + (conf_req_flag ? 16 : 0 /* E(Header) */) + k5_trailerlen;
-        ttrailer->buffer.value = (unsigned char *)stream->buffer.value +
-            stream->buffer.length - ttrailer->buffer.length;
+        ttrailer->buffer.value = NULL;
         break;
     }
     case KG_TOK_MIC_MSG:
     case KG_TOK_WRAP_MSG:
     case KG_TOK_DEL_CTX:
+        if (ctx->enc == NULL || ctx->seq == NULL) {
+            major_status = GSS_S_DEFECTIVE_TOKEN;
+            goto cleanup;
+        }
         theader->buffer.length += ctx->cksum_size +
             kg_confounder_size(context, ctx->enc->keyblock.enctype);
 
@@ -534,6 +546,11 @@ kg_unseal_stream_iov(OM_uint32 *minor_status,
         code = (OM_uint32)KRB5_BAD_MSIZE;
         major_status = GSS_S_DEFECTIVE_TOKEN;
         goto cleanup;
+    }
+
+    if (ttrailer->buffer.length > 0) {
+        ttrailer->buffer.value = (unsigned char *)stream->buffer.value +
+            stream->buffer.length - ttrailer->buffer.length;
     }
 
     /* setup data */
