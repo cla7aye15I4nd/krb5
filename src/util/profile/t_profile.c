@@ -381,9 +381,12 @@ test_empty(void)
     profile_t p, p2;
     const char *n1[] = { "section", NULL };
     const char *n2[] = { "section", "var", NULL };
-    char **values;
+    char **values, *buf;
 
     check(profile_init(NULL, &p));
+    check(profile_flush_to_buffer(p, &buf));
+    assert(strcmp(buf, "") == 0);
+    profile_free_buffer(p, buf);
     check(profile_add_relation(p, n1, NULL));
     check(profile_add_relation(p, n2, "value"));
     check(profile_flush(p));    /* should succeed but do nothing */

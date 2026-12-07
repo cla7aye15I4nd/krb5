@@ -458,8 +458,15 @@ profile_flush_to_file(profile_t profile, const_profile_filespec_t outfile)
 errcode_t KRB5_CALLCONV
 profile_flush_to_buffer(profile_t profile, char **buf)
 {
+    if (!profile || profile->magic != PROF_MAGIC_PROFILE)
+        return PROF_MAGIC_PROFILE;
+
     if (profile->vt)
         return PROF_UNSUPPORTED;
+    if (!profile->first_file) {
+        *buf = strdup("");
+        return (*buf == NULL) ? ENOMEM : 0;
+    }
     return profile_flush_file_data_to_buffer(profile->first_file->data, buf);
 }
 
