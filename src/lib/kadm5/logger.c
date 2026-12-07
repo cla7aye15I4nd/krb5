@@ -296,10 +296,9 @@ krb5_klog_init(krb5_context kcontext, char *ename, char *whoami, krb5_boolean do
                  *      <whitespace><data><whitespace>
                  * so, trim off the leading and trailing whitespace here.
                  */
-                for (cp = logging_specs[i]; isspace((int) *cp); cp++);
-                for (cp2 = &logging_specs[i][strlen(logging_specs[i])-1];
-                     isspace((int) *cp2); cp2--);
-                cp2++;
+                for (cp = logging_specs[i]; isspace((unsigned char) *cp); cp++);
+                for (cp2 = cp + strlen(cp);
+                     cp2 > cp && isspace((unsigned char) cp2[-1]); cp2--);
                 *cp2 = '\0';
                 /*
                  * Is this a file?
