@@ -43,11 +43,13 @@ int
 main(void)
 {
     unsigned char buffer[KRAD_PACKET_SIZE_MAX], encoded[MAX_ATTRSETSIZE];
+    unsigned char *heapbuf, shortattr[4] = { KRAD_ATTR_USER_NAME, 1, 0, 0 };
+    char bigval[MAX_ATTRSIZE];
     const char *username = "testUser", *password = "accept";
     const krb5_data *tmpp;
     krad_attrset *set;
     krb5_context ctx;
-    size_t len = 0, encode_len;
+    size_t len = 0, encode_len, j;
     krb5_data tmp;
 
     noerror(krb5_init_context(&ctx));
@@ -93,6 +95,32 @@ main(void)
     insist(strncmp(tmpp->data, tmp.data, tmp.length) == 0);
 
     krad_attrset_free(set);
+
+    /*
+     * Regression test for size_t underflow in append_attr() when encoded
+     * attributes reach MAX_ATTRSETSIZE - 1 (4075) bytes and another attribute
+     * is appended (15 * 255 + 250 = 4075).
+     */
+    memset(bigval, 'A', sizeof(bigval));
+    noerror(krad_attrset_new(ctx, &set));
+    tmp = make_data(bigval, MAX_ATTRSIZE);
+    for (j = 0; j < 15; j++)
+        noerror(krad_attrset_add(set, KRAD_ATTR_USER_NAME, &tmp));
+    tmp = make_data(bigval, MAX_ATTRSETSIZE - 1 - 15 * (MAX_ATTRSIZE + 2) - 2);
+    noerror(krad_attrset_add(set, KRAD_ATTR_USER_NAME, &tmp));
+    tmp = make_data(bigval, MAX_ATTRSIZE);
+    noerror(krad_attrset_add(set, KRAD_ATTR_USER_NAME, &tmp));
+    heapbuf = malloc(MAX_ATTRSETSIZE);
+    insist(heapbuf != NULL);
+    insist(kr_attrset_encode(set, "foo", auth, FALSE, heapbuf,
+                             &encode_len) == EMSGSIZE);
+    free(heapbuf);
+    krad_attrset_free(set);
+
+    /* Regression test for short attribute length (< 2) in kr_attrset_decode. */
+    tmp = make_data(shortattr, sizeof(shortattr));
+    insist(kr_attrset_decode(ctx, &tmp, "foo", auth, &set) == EBADMSG);
+
     krb5_free_context(ctx);
     return 0;
 }
