@@ -363,6 +363,7 @@ error:
     if (chl != NULL) {
         for (i = 0; chl->tokeninfo != NULL && chl->tokeninfo[i] != NULL; i++)
             free_tokeninfo(chl->tokeninfo[i]);
+        free(chl->service);
         free(chl->tokeninfo);
         free(chl);
     }
@@ -379,7 +380,7 @@ codec_decode_answer(krb5_context context, const char *answer,
     krb5_error_code retval;
     k5_json_value val = NULL;
     krb5_int32 indx;
-    krb5_data tmp;
+    krb5_data tmp = empty_data();
     size_t i;
 
     if (answer == NULL)
@@ -389,8 +390,10 @@ codec_decode_answer(krb5_context context, const char *answer,
     if (retval != 0)
         goto cleanup;
 
-    if (k5_json_get_tid(val) != K5_JSON_TID_OBJECT)
+    if (k5_json_get_tid(val) != K5_JSON_TID_OBJECT) {
+        retval = EINVAL;
         goto cleanup;
+    }
 
     retval = codec_value_to_int32(val, "tokeninfo", &indx);
     if (retval != 0)
