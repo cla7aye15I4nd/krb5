@@ -103,7 +103,7 @@ typedef struct rec_strm {
 	caddr_t out_base;	/* output buffer (points to frag header) */
 	caddr_t out_finger;	/* next output position */
 	caddr_t out_boundry;	/* data cannot up to this address */
-	uint32_t *frag_header;	/* beginning of curren fragment */
+	caddr_t frag_header;	/* beginning of curren fragment */
 	bool_t frag_sent;	/* true if buffer sent in middle of record */
 	/*
 	 * in-coming bits
@@ -164,6 +164,7 @@ xdrrec_create(
 	rstrm->the_buffer = mem_alloc(sendsize + recvsize + BYTES_PER_XDR_UNIT);
 	if (rstrm->the_buffer == NULL) {
 		(void)fprintf(stderr, "xdrrec_create: out of memory\n");
+		mem_free((caddr_t)rstrm, sizeof(RECSTREAM));
 		return;
 	}
 	for (rstrm->out_base = rstrm->the_buffer;
@@ -180,7 +181,7 @@ xdrrec_create(
 	rstrm->readit = readit;
 	rstrm->writeit = writeit;
 	rstrm->out_finger = rstrm->out_boundry = rstrm->out_base;
-	rstrm->frag_header = (uint32_t *)(void *)rstrm->out_base;
+	rstrm->frag_header = rstrm->out_base;
 	rstrm->out_finger += BYTES_PER_XDR_UNIT;
 	rstrm->out_boundry += sendsize;
 	rstrm->frag_sent = FALSE;
@@ -201,14 +202,14 @@ static bool_t
 xdrrec_getlong(XDR *xdrs, long *lp)
 {
 	RECSTREAM *rstrm = xdrs->x_private;
-	int32_t *buflp = (void *)(rstrm->in_finger);
 	uint32_t mylong;
 
 	/* first try the inline, fast case */
 	if ((rstrm->fbtbc >= BYTES_PER_XDR_UNIT) &&
-		(((long)rstrm->in_boundry - (long)buflp) >=
+		(((long)rstrm->in_boundry - (long)rstrm->in_finger) >=
 		 BYTES_PER_XDR_UNIT)) {
-		*lp = (long)ntohl((uint32_t)(*buflp));
+		memcpy(&mylong, rstrm->in_finger, BYTES_PER_XDR_UNIT);
+		*lp = (long)(int32_t)ntohl(mylong);
 		rstrm->fbtbc -= BYTES_PER_XDR_UNIT;
 		rstrm->in_finger += BYTES_PER_XDR_UNIT;
 	} else {
@@ -224,7 +225,7 @@ static bool_t
 xdrrec_putlong(XDR *xdrs, long *lp)
 {
 	RECSTREAM *rstrm = xdrs->x_private;
-	int32_t *dest_lp = (void *)(rstrm->out_finger);
+	uint32_t mylong;
 
 	if (rstrm->out_boundry - rstrm->out_finger < BYTES_PER_XDR_UNIT) {
 		/*
@@ -234,10 +235,10 @@ xdrrec_putlong(XDR *xdrs, long *lp)
 		rstrm->frag_sent = TRUE;
 		if (! flush_out(rstrm, FALSE))
 			return (FALSE);
-		dest_lp = ((int32_t *)(void *)(rstrm->out_finger));
 	}
+	mylong = htonl((uint32_t)(*lp));
+	memcpy(rstrm->out_finger, &mylong, BYTES_PER_XDR_UNIT);
 	rstrm->out_finger += BYTES_PER_XDR_UNIT;
-	*dest_lp = (int32_t)htonl((uint32_t)(*lp));
 	return (TRUE);
 }
 
@@ -363,7 +364,8 @@ xdrrec_inline(XDR *xdrs, int len)
 	switch (xdrs->x_op) {
 
 	case XDR_ENCODE:
-		if (len <= (rstrm->out_boundry - rstrm->out_finger)) {
+		if (len <= (rstrm->out_boundry - rstrm->out_finger) &&
+		    ((uintptr_t)rstrm->out_finger % BYTES_PER_XDR_UNIT) == 0) {
 			buf = (rpc_inline_t *)(void *) rstrm->out_finger;
 			rstrm->out_finger += len;
 		}
@@ -371,7 +373,8 @@ xdrrec_inline(XDR *xdrs, int len)
 
 	case XDR_DECODE:
 		if ((len <= rstrm->fbtbc) &&
-			(len <= (rstrm->in_boundry - rstrm->in_finger))) {
+			(len <= (rstrm->in_boundry - rstrm->in_finger)) &&
+			((uintptr_t)rstrm->in_finger % BYTES_PER_XDR_UNIT) == 0) {
 			buf = (rpc_inline_t *)(void *) rstrm->in_finger;
 			rstrm->fbtbc -= len;
 			rstrm->in_finger += len;
@@ -451,7 +454,7 @@ bool_t
 xdrrec_endofrecord(XDR *xdrs, bool_t sendnow)
 {
 	RECSTREAM *rstrm = xdrs->x_private;
-	uint32_t len;  /* fragment length */
+	uint32_t len, hdr;  /* fragment length and header */
 
 	if (sendnow || rstrm->frag_sent ||
 		((long)rstrm->out_finger + BYTES_PER_XDR_UNIT >=
@@ -461,8 +464,9 @@ xdrrec_endofrecord(XDR *xdrs, bool_t sendnow)
 	}
 	len = (long)(rstrm->out_finger) - (long)(rstrm->frag_header) -
 	   BYTES_PER_XDR_UNIT;
-	*(rstrm->frag_header) = htonl((uint32_t)len | LAST_FRAG);
-	rstrm->frag_header = (uint32_t *)(void *)rstrm->out_finger;
+	hdr = htonl((uint32_t)len | LAST_FRAG);
+	memcpy(rstrm->frag_header, &hdr, sizeof(hdr));
+	rstrm->frag_header = rstrm->out_finger;
 	rstrm->out_finger += BYTES_PER_XDR_UNIT;
 	return (TRUE);
 }
@@ -477,13 +481,14 @@ flush_out(RECSTREAM *rstrm, bool_t eor)
 	uint32_t eormask = (eor == TRUE) ? LAST_FRAG : 0;
 	uint32_t len = (u_long)(rstrm->out_finger) -
 		(u_long)(rstrm->frag_header) - BYTES_PER_XDR_UNIT;
+	uint32_t hdr = htonl(len | eormask);
 
-	*(rstrm->frag_header) = htonl(len | eormask);
+	memcpy(rstrm->frag_header, &hdr, sizeof(hdr));
 	len = (u_long)(rstrm->out_finger) - (u_long)(rstrm->out_base);
 	if ((*(rstrm->writeit))(rstrm->tcp_handle, rstrm->out_base, (int)len)
 		!= (int)len)
 		return (FALSE);
-	rstrm->frag_header = (uint32_t *)(void *)rstrm->out_base;
+	rstrm->frag_header = rstrm->out_base;
 	rstrm->out_finger = (caddr_t)rstrm->out_base + BYTES_PER_XDR_UNIT;
 	return (TRUE);
 }
