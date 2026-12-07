@@ -507,11 +507,18 @@ krb5_gss_map_name_to_any(OM_uint32 *minor_status,
         }
     }
 
-    kmodule = (char *)type_id->value;
-    if (kmodule[type_id->length] != '\0') {
+    if (type_id->length == 0 || type_id->value == NULL ||
+        memchr(type_id->value, '\0', type_id->length) != NULL) {
         k5_mutex_unlock(&kname->lock);
         krb5_free_context(context);
         return GSS_S_UNAVAILABLE;
+    }
+
+    kmodule = k5memdup0(type_id->value, type_id->length, &code);
+    if (kmodule == NULL) {
+        k5_mutex_unlock(&kname->lock);
+        krb5_free_context(context);
+        return kg_map_name_error(minor_status, code);
     }
 
     code = krb5_authdata_export_internal(context,
@@ -519,6 +526,7 @@ krb5_gss_map_name_to_any(OM_uint32 *minor_status,
                                          authenticated,
                                          kmodule,
                                          (void **)output);
+    free(kmodule);
 
     k5_mutex_unlock(&kname->lock);
     krb5_free_context(context);
@@ -558,17 +566,25 @@ krb5_gss_release_any_name_mapping(OM_uint32 *minor_status,
         }
     }
 
-    kmodule = (char *)type_id->value;
-    if (kmodule[type_id->length] != '\0') {
+    if (type_id->length == 0 || type_id->value == NULL ||
+        memchr(type_id->value, '\0', type_id->length) != NULL) {
         k5_mutex_unlock(&kname->lock);
         krb5_free_context(context);
         return GSS_S_UNAVAILABLE;
+    }
+
+    kmodule = k5memdup0(type_id->value, type_id->length, &code);
+    if (kmodule == NULL) {
+        k5_mutex_unlock(&kname->lock);
+        krb5_free_context(context);
+        return kg_map_name_error(minor_status, code);
     }
 
     code = krb5_authdata_free_internal(context,
                                        kname->ad_context,
                                        kmodule,
                                        *input);
+    free(kmodule);
     if (code == 0)
         *input = NULL;
 
