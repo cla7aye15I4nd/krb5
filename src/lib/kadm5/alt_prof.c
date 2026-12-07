@@ -547,8 +547,8 @@ krb5_error_code kadm5_get_config_params(krb5_context context,
                !krb5_aprof_get_string(aprofile, hierarchy, TRUE, &svalue)) {
         if (!krb5_string_to_enctype(svalue, &params.enctype)) {
             params.mask |= KADM5_CONFIG_ENCTYPE;
-            free(svalue);
         }
+        free(svalue);
     } else {
         params.mask |= KADM5_CONFIG_ENCTYPE;
         params.enctype = DEFAULT_KDC_ENCTYPE;
@@ -586,8 +586,8 @@ krb5_error_code kadm5_get_config_params(krb5_context context,
                !krb5_aprof_get_string(aprofile, hierarchy, TRUE, &svalue)) {
         if (!krb5_string_to_timestamp(svalue, &params.expiration)) {
             params.mask |= KADM5_CONFIG_EXPIRATION;
-            free(svalue);
         }
+        free(svalue);
     } else {
         params.mask |= KADM5_CONFIG_EXPIRATION;
         params.expiration = 0;
@@ -607,10 +607,9 @@ krb5_error_code kadm5_get_config_params(krb5_context context,
                 (ep = strchr(sp, ' ')) != NULL ||
                 (ep = strchr(sp, '\t')) != NULL) {
                 /* Fill in trailing whitespace of sp. */
-                tp = ep - 1;
-                while (isspace((unsigned char)*tp) && tp > sp) {
-                    *tp = '\0';
-                    tp--;
+                tp = ep;
+                while (tp > sp && isspace((unsigned char)tp[-1])) {
+                    *--tp = '\0';
                 }
                 *ep = '\0';
                 ep++;
