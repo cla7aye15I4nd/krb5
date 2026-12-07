@@ -101,6 +101,8 @@ xdr_callmsg(XDR *xdrs, struct rpc_msg *cmsg)
 	if (xdrs->x_op == XDR_DECODE) {
 		buf = (rpc_inline_t *) XDR_INLINE(xdrs, 8 * BYTES_PER_XDR_UNIT);
 		if (buf != NULL) {
+			bool_t cred_alloc = FALSE, verf_alloc = FALSE;
+
 			cmsg->rm_xid = IXDR_GET_LONG(buf);
 			cmsg->rm_direction = IXDR_GET_ENUM(buf, enum msg_type);
 			if (cmsg->rm_direction != CALL) {
@@ -123,13 +125,17 @@ xdr_callmsg(XDR *xdrs, struct rpc_msg *cmsg)
 				if (oa->oa_base == NULL) {
 					oa->oa_base = (caddr_t)
 						mem_alloc(oa->oa_length);
+					if (oa->oa_base == NULL) {
+						return (FALSE);
+					}
+					cred_alloc = TRUE;
 				}
 				buf = (rpc_inline_t *)
 				   XDR_INLINE(xdrs, (int)RNDUP(oa->oa_length));
 				if (buf == NULL) {
 					if (xdr_opaque(xdrs, oa->oa_base,
 					    oa->oa_length) == FALSE) {
-						return (FALSE);
+						goto decode_fail;
 					}
 				} else {
 					memmove(oa->oa_base, (caddr_t)buf,
@@ -146,7 +152,7 @@ xdr_callmsg(XDR *xdrs, struct rpc_msg *cmsg)
 			if (buf == NULL) {
 				if (xdr_enum(xdrs, &oa->oa_flavor) == FALSE ||
 				    xdr_u_int(xdrs, &oa->oa_length) == FALSE) {
-					return (FALSE);
+					goto decode_fail;
 				}
 			} else {
 				oa->oa_flavor = IXDR_GET_ENUM(buf, enum_t);
@@ -154,18 +160,22 @@ xdr_callmsg(XDR *xdrs, struct rpc_msg *cmsg)
 			}
 			if (oa->oa_length) {
 				if (oa->oa_length > MAX_AUTH_BYTES) {
-					return (FALSE);
+					goto decode_fail;
 				}
 				if (oa->oa_base == NULL) {
 					oa->oa_base = (caddr_t)
 						mem_alloc(oa->oa_length);
+					if (oa->oa_base == NULL) {
+						goto decode_fail;
+					}
+					verf_alloc = TRUE;
 				}
 				buf = (rpc_inline_t *)
 				   XDR_INLINE(xdrs, (int)RNDUP(oa->oa_length));
 				if (buf == NULL) {
 					if (xdr_opaque(xdrs, oa->oa_base,
 					    oa->oa_length) == FALSE) {
-						return (FALSE);
+						goto decode_fail;
 					}
 				} else {
 					memmove(oa->oa_base, (caddr_t) buf,
@@ -177,6 +187,18 @@ xdr_callmsg(XDR *xdrs, struct rpc_msg *cmsg)
 				}
 			}
 			return (TRUE);
+		decode_fail:
+			if (cred_alloc) {
+				mem_free(cmsg->rm_call.cb_cred.oa_base,
+					 cmsg->rm_call.cb_cred.oa_length);
+				cmsg->rm_call.cb_cred.oa_base = NULL;
+			}
+			if (verf_alloc) {
+				mem_free(cmsg->rm_call.cb_verf.oa_base,
+					 cmsg->rm_call.cb_verf.oa_length);
+				cmsg->rm_call.cb_verf.oa_base = NULL;
+			}
+			return (FALSE);
 		}
 	}
 	if (
