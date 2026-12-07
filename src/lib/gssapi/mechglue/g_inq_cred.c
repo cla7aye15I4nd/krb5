@@ -43,7 +43,7 @@ gss_inquire_cred(OM_uint32 *minor_status, gss_cred_id_t cred_handle,
     gss_union_cred_t	union_cred;
     gss_mechanism	mech;
     gss_cred_id_t	mech_cred;
-    gss_name_t		mech_name;
+    gss_name_t		mech_name = GSS_C_NO_NAME;
     gss_OID_set		mechs = NULL;
 
     /* Initialize outputs. */
@@ -98,7 +98,7 @@ gss_inquire_cred(OM_uint32 *minor_status, gss_cred_id_t cred_handle,
 	    return(status);
 	}
 
-	if (name) {
+	if (name && mech_name != GSS_C_NO_NAME) {
 	    /* Convert mech_name into a union_name equivalent. */
 	    status = gssint_convert_name_to_union_name(&temp_minor_status,
 						       mech, mech_name, name);
@@ -158,7 +158,7 @@ gss_inquire_cred_by_mech(OM_uint32 *minor_status, gss_cred_id_t cred_handle,
     gss_cred_id_t	mech_cred;
     gss_mechanism	mech;
     OM_uint32		status, temp_minor_status;
-    gss_name_t		internal_name;
+    gss_name_t		internal_name = GSS_C_NO_NAME;
     gss_OID		selected_mech, public_mech;
 
     if (minor_status != NULL)
@@ -197,7 +197,7 @@ gss_inquire_cred_by_mech(OM_uint32 *minor_status, gss_cred_id_t cred_handle,
 	return (status);
     }
 
-    if (name) {
+    if (name && internal_name != GSS_C_NO_NAME) {
 	/*
 	 * Convert internal_name into a union_name equivalent.
 	 */
