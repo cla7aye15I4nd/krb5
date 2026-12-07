@@ -754,6 +754,35 @@ test_short_encapsulation(void)
     try_accept("\x60\x40\x06\x09", 4);
 }
 
+/* Test token encapsulation and decapsulation at DER length boundaries and for
+ * empty payloads. */
+static void
+test_encapsulate_token(void)
+{
+    static const size_t lens[] = { 0, 115, 116, 117, 243, 244, 245 };
+    unsigned char payload[256];
+    gss_buffer_desc in, enc, dec;
+    OM_uint32 major, minor;
+    size_t i;
+
+    memset(payload, 'A', sizeof(payload));
+    for (i = 0; i < sizeof(lens) / sizeof(*lens); i++) {
+        in.value = (lens[i] > 0) ? payload : NULL;
+        in.length = lens[i];
+        major = gss_encapsulate_token(&in, &mech_krb5, &enc);
+        if (major != GSS_S_COMPLETE)
+            abort();
+        major = gss_decapsulate_token(&enc, &mech_krb5, &dec);
+        if (major != GSS_S_COMPLETE || dec.length != lens[i] ||
+            (lens[i] > 0 && memcmp(dec.value, payload, lens[i]) != 0))
+            abort();
+        if (lens[i] == 0 && dec.value != NULL)
+            abort();
+        (void)gss_release_buffer(&minor, &enc);
+        (void)gss_release_buffer(&minor, &dec);
+    }
+}
+
 int
 main(int argc, char **argv)
 {
@@ -790,6 +819,7 @@ main(int argc, char **argv)
     }
 
     test_short_encapsulation();
+    test_encapsulate_token();
 
     return 0;
 }

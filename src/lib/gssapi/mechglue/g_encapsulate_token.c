@@ -31,13 +31,14 @@
  */
 
 #include "mglueP.h"
+#include "k5-der.h"
 
 OM_uint32 KRB5_CALLCONV
 gss_encapsulate_token(gss_const_buffer_t input_token,
                       gss_const_OID token_oid,
                       gss_buffer_t output_token)
 {
-    unsigned int tokenSize;
+    size_t mech_der_len, tokenSize;
     struct k5buf buf;
 
     if (input_token == GSS_C_NO_BUFFER || token_oid == GSS_C_NO_OID)
@@ -46,10 +47,10 @@ gss_encapsulate_token(gss_const_buffer_t input_token,
     if (output_token == GSS_C_NO_BUFFER)
         return GSS_S_CALL_INACCESSIBLE_WRITE;
 
-    tokenSize = g_token_size(token_oid, input_token->length);
-
-    assert(tokenSize > 2);
-    tokenSize -= 2; /* TOK_ID */
+    mech_der_len = k5_der_value_len(token_oid->length);
+    if (input_token->length > SIZE_MAX - mech_der_len - 16)
+        return GSS_S_FAILURE;
+    tokenSize = k5_der_value_len(mech_der_len + input_token->length);
 
     output_token->value = gssalloc_malloc(tokenSize);
     if (output_token->value == NULL)

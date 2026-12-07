@@ -49,6 +49,12 @@ gss_decapsulate_token(gss_const_buffer_t input_token,
     if (!g_verify_token_header(&in, token_oid))
         return GSS_S_DEFECTIVE_TOKEN;
 
+    if (in.len == 0) {
+        output_token->value = NULL;
+        output_token->length = 0;
+        return GSS_S_COMPLETE;
+    }
+
     output_token->value = gssalloc_malloc(in.len);
     if (output_token->value == NULL)
         return GSS_S_FAILURE;
